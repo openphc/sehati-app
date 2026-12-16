@@ -1,0 +1,73 @@
+import { useEffect } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Link, Navigate, Route, Routes, useNavigate } from 'react-router'
+import { api, ApiError } from './api'
+import { detachPush } from './push'
+import { LoginPage } from './pages/LoginPage'
+import { InboxPage } from './pages/InboxPage'
+import { NoticePage } from './pages/NoticePage'
+
+export function App() {
+  const me = useQuery({ queryKey: ['me'], queryFn: api.me })
+  const qc = useQueryClient()
+  const navigate = useNavigate()
+
+  // Messages from the service worker: a push arrived (refresh now), or a notification was clicked (open it).
+  useEffect(() => {
+    if (!('serviceWorker' in navigator)) return
+    const onMessage = (e: MessageEvent) => {
+      const msg = e.data as { type?: string; url?: string } | null
+      if (msg?.type === 'sehati-notice') {
+        void qc.invalidateQueries({ queryKey: ['notifications'] })
+        void qc.invalidateQueries({ queryKey: ['me'] })
+      } else if (msg?.type === 'sehati-open' && msg.url) {
+        navigate(msg.url)
+      }
+    }
+    navigator.serviceWorker.addEventListener('message', onMessage)
+    return () => navigator.serviceWorker.removeEventListener('message', onMessage)
+  }, [qc, navigate])
+
+  if (me.isPending) return <div className="center muted">Loading…</div>
+
+  const signedOut = me.error instanceof ApiError && me.error.status === 401
+  if (me.isError && !signedOut) {
+    return <div className="center error pad">Sehati is not reachable: {me.error.message}</div>
+  }
+
+  if (signedOut) {
+    return (
+      <Routes>
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="*" element={<Navigate to="/login" replace state={{ from: location.pathname }} />} />
+      </Routes>
+    )
+  }
+
+  const logout = async () => {
+    await detachPush()
+    await api.logout()
+    qc.clear()
+    navigate('/login')
+  }
+
+  return (
+    <div className="app">
+      <header className="topbar">
+        <Link to="/" className="brand">Sehati</Link>
+        <div className="user">
+          <span>{me.data!.displayName}</span>
+          <button className="link" onClick={logout}>Sign out</button>
+        </div>
+      </header>
+      <main>
+        <Routes>
+          <Route path="/" element={<InboxPage />} />
+          <Route path="/notices" element={<Navigate to="/" replace />} />
+          <Route path="/notices/:id" element={<NoticePage />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </main>
+    </div>
+  )
+}

@@ -1,0 +1,43 @@
+spring:
+  application:
+    name: sehati-app
+  datasource:
+    url: ${SEHATI_DB_URL:jdbc:postgresql://localhost:5442/sehati}
+    username: ${SEHATI_DB_USER:sehati}
+    password: ${SEHATI_DB_PASSWORD:}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  mvc:
+    problemdetails:
+      enabled: true
+  jackson:
+    time-zone: UTC
+
+server:
+  port: ${SERVER_PORT:8080}
+  # Caddy (sehati-https) terminates TLS for the phone demo and forwards X-Forwarded-*.
+  forward-headers-strategy: native
+  servlet:
+    session:
+      timeout: 12h
+  mime-mappings:
+    webmanifest: application/manifest+json
+
+sehati:
+  # Adds db/demo (the five demo patients, PIN 1234) to the Flyway locations.
+  demo-seed: ${SEHATI_DEMO_SEED:false}
+  vapid:
+    # Base64url raw P-256 keys (65-byte public point, 32-byte private scalar); demo/up.sh writes them to .env.
+    # Without them the app runs and stores notices, but sends no Web Push.
+    public-key: ${SEHATI_VAPID_PUBLIC_KEY:}
+    private-key: ${SEHATI_VAPID_PRIVATE_KEY:}
+    # Contact the push services see in the VAPID token (mailto: or https:).
+    subject: ${SEHATI_VAPID_SUBJECT:mailto:sehati-demo@example.com}
+
+logging:
+  structured:
+    format:
+      # JSON lines on stdout (set LOG_FORMAT= for plain text while developing)
+      console: ${LOG_FORMAT:logstash}
