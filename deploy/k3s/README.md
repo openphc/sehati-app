@@ -68,8 +68,13 @@ Then open https://api.cce.mdtlabs.org/sehati/ and sign in with a UPID that Raqee
 1. In `cce-patient-app-adaptor.sql`, replace `<SEHATI_INBOUND_TOKEN>` with the value in the Secret
    (`sudo kubectl -n sehati get secret sehati-secrets -o jsonpath='{.data.SEHATI_INBOUND_TOKEN}' | base64 -d`).
 2. Run it against ccedb: `sudo -u postgres psql -d ccedb -f cce-patient-app-adaptor.sql`.
-3. Restart the CCE intelligence service so it reads the new destination.
-4. CCE only sends to Sehati for protocols with `PATIENT_APP` actions: the journey protocol must be loaded on dev.
+3. Let intelligence connect to Sehati. Dev limits where `cce-intelligence-service` may connect
+   (network policies in `cce-dev`), so add Sehati to that list. This adds one policy and changes none of the others:
+   `sudo kubectl apply -f cce-intelligence-egress.yaml`. Without it the call is refused.
+4. Restart the CCE intelligence service so it reads the new destination:
+   `sudo kubectl -n cce-dev rollout restart deploy/cce-intelligence-service`.
+5. Check from the intelligence pod (it has `wget`, not `curl`): no token gives 401; the right token with `{}` gives 400.
+6. CCE only sends to Sehati for protocols with `PATIENT_APP` actions: the journey protocol must be loaded on dev.
 
 CCE then POSTs to `http://sehati.sehati.svc.cluster.local:8080/sehati/fhir` inside the cluster, with the bearer token.
 
@@ -81,4 +86,4 @@ CCE then POSTs to `http://sehati.sehati.svc.cluster.local:8080/sehati/fhir` insi
 | Change a setting | Edit the Secret (or the env in `deployment.yaml`), then `sudo kubectl -n sehati rollout restart deploy/sehati` |
 | Turn booking on | Set `SEHATI_BOOKING_ENABLED` to `true` in `deployment.yaml` (plus `SEHATI_BOOKING_PERFORMER` and any changed Raqeem setting in the Secret), apply, restart |
 | Logs | `sudo kubectl -n sehati logs deploy/sehati -f` |
-| Remove it all | Delete the two ccedb rows (mapping first), `sudo kubectl delete ns sehati`, `DROP DATABASE sehati; DROP ROLE sehati;` |
+| Remove it all | Delete the two ccedb rows (mapping first), `sudo kubectl -n cce-dev delete networkpolicy intelligence-to-sehati`, `sudo kubectl delete ns sehati`, `DROP DATABASE sehati; DROP ROLE sehati;` |
