@@ -1,0 +1,106 @@
+name: Build, test and push to GHCR
+
+# Same scheme as the CCE services on their demo line (for example openmrs-receiver): a push to demo builds and tests
+# the app, then pushes ghcr.io/<owner>/sehati-app:vN (one new number per successful build) and :latest.
+on:
+  push:
+    branches: [ "demo" ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  # Incremental release tags: v1, v2, v3, ...
+  VERSION_TAG_PREFIX: v
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v5
+
+    - name: Set up JDK 21
+      uses: actions/setup-java@v5
+      with:
+        java-version: '21'
+        distribution: 'temurin'
+
+    # The Gradle build also builds the React PWA (npm ci + npm run build in ../frontend).
+    - name: Set up Node 24
+      uses: actions/setup-node@v5
+      with:
+        node-version: '24'
+        cache: npm
+        cache-dependency-path: frontend/package-lock.json
+
+    # Configure Gradle for optimal use in GitHub Actions, including caching of downloaded dependencies.
+    - name: Setup Gradle
+      uses: gradle/actions/setup-gradle@v4
+
+    # GHCR image names must be lowercase; the owner (openphc, or a fork's user) may not be.
+    - name: Image name
+      id: image
+      run: echo "uri=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+
+    # Highest existing vN of the package + 1 (v1 for the first build). The packages API differs for an
+    # organisation (openphc) and a user account (a fork), so both are handled.
+    - name: Determine next version tag
+      id: version
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        OWNER: ${{ github.repository_owner }}
+        OWNER_TYPE: ${{ github.event.repository.owner.type }}
+        PKG: ${{ github.event.repository.name }}
+      run: |
+        if [ "$OWNER_TYPE" = "Organization" ]; then SCOPE=orgs; else SCOPE=users; fi
+        PREFIX="${VERSION_TAG_PREFIX}"
+        TAGS=$(gh api "/${SCOPE}/${OWNER}/packages/container/${PKG}/versions?per_page=100" \
+          --jq '.[].metadata.container.tags[]' 2>/dev/null | grep -E "^${PREFIX}[0-9]+$" || true)
+        if [ -z "$TAGS" ]; then
+          VERSION_TAG="${PREFIX}1"
+        else
+          MAX_NUM=$(echo "$TAGS" | sed "s/^${PREFIX}//" | sort -n | tail -1)
+          VERSION_TAG="${PREFIX}$((MAX_NUM + 1))"
+        fi
+        echo "version_tag=${VERSION_TAG}" >> "$GITHUB_OUTPUT"
+        echo "Version tag for this build: ${VERSION_TAG}"
+
+    # Tests (Testcontainers PostgreSQL; Docker is available on the runner) and the PWA build.
+    - name: Build and test with Gradle
+      working-directory: backend
+      run: ./gradlew build
+
+    # The repository Dockerfile builds the PWA and the jar again in its own stages, so the image does not depend on
+    # the runner's build output. The source label links the package to this repository (visibility and access).
+    - name: Build container image
+      env:
+        IMAGE_URI: ${{ steps.image.outputs.uri }}
+        VERSION_TAG: ${{ steps.version.outputs.version_tag }}
+      run: |
+        docker build \
+          --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
+          --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
+          --label "org.opencontainers.image.version=${VERSION_TAG}" \
+          -t "${IMAGE_URI}:${VERSION_TAG}" -t "${IMAGE_URI}:latest" .
+
+    - name: Log in to GitHub Container Registry
+      uses: docker/login-action@v3
+      with:
+        registry: ghcr.io
+        username: ${{ github.repository_owner }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+
+    - name: Push version and latest to GHCR
+      env:
+        IMAGE_URI: ${{ steps.image.outputs.uri }}
+        VERSION_TAG: ${{ steps.version.outputs.version_tag }}
+      run: |
+        docker push "${IMAGE_URI}:${VERSION_TAG}"
+        docker push "${IMAGE_URI}:latest"
+        echo "### Pushed \`${IMAGE_URI}:${VERSION_TAG}\` and \`:latest\`" >> "$GITHUB_STEP_SUMMARY"
+
+  # No trigger-deploy job, unlike the CCE services: Sehati is deployed to dev on its own (its own namespace,
+  # manifests applied with kubectl), not through the deploy-scripts repo, which does not know this service.

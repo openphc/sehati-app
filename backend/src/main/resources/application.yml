@@ -1,0 +1,89 @@
+spring:
+  application:
+    name: sehati-app
+  datasource:
+    url: ${SEHATI_DB_URL:jdbc:postgresql://localhost:5442/sehati}
+    username: ${SEHATI_DB_USER:sehati}
+    password: ${SEHATI_DB_PASSWORD:}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  mvc:
+    problemdetails:
+      enabled: true
+  jackson:
+    time-zone: UTC
+
+server:
+  port: ${SERVER_PORT:8080}
+  # Caddy (sehati-https) terminates TLS for the phone demo and forwards X-Forwarded-*.
+  forward-headers-strategy: native
+  servlet:
+    # Where Sehati is served: empty for "/", or a sub-path such as /sehati (dev: https://api.cce.mdtlabs.org/sehati/).
+    # Everything moves under it (the PWA, /api, fhir-in) and the session cookie's path follows.
+    context-path: ${SEHATI_BASE_PATH:}
+    session:
+      timeout: 12h
+      cookie:
+        # Own name: browsers share cookies across ports, so two apps on localhost both using JSESSIONID
+        # overwrite each other's session (and sign each other out).
+        name: SEHATI_SESSION
+  mime-mappings:
+    webmanifest: application/manifest+json
+
+sehati:
+  # Adds db/demo (the five demo patients) to the Flyway locations.
+  demo-seed: ${SEHATI_DEMO_SEED:false}
+  # The bearer token CCE sends with each delivery (its receiver-adaptor entry for PATIENT_APP, config.authValue
+  # "Bearer <token>"). Set: fhir-in (/sehati/fhir, /fhir) refuses a delivery without it. Empty: fhir-in is open
+  # (the local harness, where only OpenHIM reaches Sehati).
+  inbound-token: ${SEHATI_INBOUND_TOKEN:}
+  # Demo only: the one PIN every patient signs in with, next to their UPID (anyone who knows a UPID can sign in).
+  pin: ${SEHATI_PIN:1234}
+  raqeem:
+    # Raqeem's FHIR base (the PHC system, source of truth for patients). Sehati re-reads the patient there at every
+    # sign-in and sends bookings to it. Empty: no Raqeem. Every path and header below is relative to / sent to it.
+    base-url: ${SEHATI_RAQEEM_BASE_URL:}
+    # Frappe API key and secret ("token <key>:<secret>"); else a bearer token ("Bearer <token>", the local stand-in).
+    api-key: ${SEHATI_RAQEEM_API_KEY:}
+    api-secret: ${SEHATI_RAQEEM_API_SECRET:}
+    bearer-token: ${SEHATI_RAQEEM_BEARER_TOKEN:}
+    # The header that carries those credentials.
+    auth-header: ${SEHATI_RAQEEM_AUTH_HEADER:Authorization}
+    timeout: ${SEHATI_RAQEEM_TIMEOUT:10s}
+    patient:
+      # The lookup at sign-in, {upid} replaced by the UPID typed. A search (Bundle) or a read (/Patient/{upid}) works.
+      path: ${SEHATI_RAQEEM_PATIENT_PATH:/Patient?identifier={upid}}
+      # Identifier type code of Raqeem's UPID identifier (also put on the booking's subject).
+      upid-type: ${SEHATI_RAQEEM_UPID_TYPE:UPID}
+    booking:
+      # "Book appointment" on a referral notice sends the date to Raqeem. Off: the booking is kept in Sehati (NOT_SENT).
+      enabled: ${SEHATI_BOOKING_ENABLED:false}
+      # CCE action ids of the notices that get the button (comma-separated).
+      action-ids: ${SEHATI_BOOKING_ACTION_IDS:phc-referral-sehati}
+      # Raqeem's code for the PHC (performer.identifier.value); empty: none.
+      performer: ${SEHATI_BOOKING_PERFORMER:}
+      requester: ${SEHATI_BOOKING_REQUESTER:Patient via Sehati}
+      # Where the booking (a FHIR ServiceRequest) is POSTed.
+      path: ${SEHATI_BOOKING_PATH:/ServiceRequest}
+      # Header names for the booking's event id and the CCE delivery id it answers; empty: header not sent.
+      source-event-header: ${SEHATI_BOOKING_SOURCE_EVENT_HEADER:X-Source-Event-Id}
+      correlation-header: ${SEHATI_BOOKING_CORRELATION_HEADER:X-Correlation-Id}
+      # The booking's category, as system|code|display.
+      category: ${SEHATI_BOOKING_CATEGORY:http://snomed.info/sct|3457005|Patient referral}
+      # reasonCode.text; empty: none.
+      reason: ${SEHATI_BOOKING_REASON:Appointment booked by the patient in Sehati}
+  vapid:
+    # Base64url raw P-256 keys (65-byte public point, 32-byte private scalar); demo/up.sh writes them to .env.
+    # Without them the app runs and stores notices, but sends no Web Push.
+    public-key: ${SEHATI_VAPID_PUBLIC_KEY:}
+    private-key: ${SEHATI_VAPID_PRIVATE_KEY:}
+    # Contact the push services see in the VAPID token (mailto: or https:).
+    subject: ${SEHATI_VAPID_SUBJECT:mailto:sehati-demo@example.com}
+
+logging:
+  structured:
+    format:
+      # JSON lines on stdout (set LOG_FORMAT= for plain text while developing)
+      console: ${LOG_FORMAT:logstash}
