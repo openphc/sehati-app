@@ -1,0 +1,65 @@
+# Sehati: one pod (sessions are in memory), served at https://api.cce.mdtlabs.org/sehati/ (ingress.yaml).
+# Secrets come from the sehati-secrets Secret (see README.md); nothing secret is in this file.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sehati
+  namespace: sehati
+  labels: { app: sehati }
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate            # one instance at a time: in-memory sessions, Flyway at startup
+  selector:
+    matchLabels: { app: sehati }
+  template:
+    metadata:
+      labels: { app: sehati }
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+      containers:
+        - name: sehati
+          image: ghcr.io/openphc/sehati-app:v1      # a fixed vN from the GHCR workflow; change it to roll out
+          imagePullPolicy: IfNotPresent
+          ports:
+            - { name: http, containerPort: 8080 }
+          env:
+            - { name: SEHATI_BASE_PATH, value: /sehati }
+            - { name: SEHATI_DB_URL, value: "jdbc:postgresql://10.10.12.184:5432/sehati" }   # dev's host PostgreSQL
+            - { name: SEHATI_DB_USER, value: sehati }
+            - { name: SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE, value: "5" }               # leave room for CCE
+            - { name: SEHATI_BOOKING_ENABLED, value: "false" }   # until the Raqeem team confirms the endpoint
+            - { name: LOG_FORMAT, value: logstash }
+            - { name: JAVA_TOOL_OPTIONS, value: "-XX:MaxRAMPercentage=70" }
+          envFrom:
+            # SEHATI_DB_PASSWORD, SEHATI_INBOUND_TOKEN, SEHATI_RAQEEM_BASE_URL, SEHATI_RAQEEM_API_KEY,
+            # SEHATI_RAQEEM_API_SECRET, SEHATI_VAPID_PUBLIC_KEY, SEHATI_VAPID_PRIVATE_KEY (+ any other SEHATI_* setting)
+            - secretRef: { name: sehati-secrets }
+          readinessProbe:
+            httpGet: { path: /sehati/api/push/public-key, port: http }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /sehati/api/push/public-key, port: http }
+            initialDelaySeconds: 60
+            periodSeconds: 20
+            failureThreshold: 6
+          startupProbe:
+            httpGet: { path: /sehati/api/push/public-key, port: http }
+            periodSeconds: 5
+            failureThreshold: 36       # up to 3 min for the first start (Flyway)
+          resources:
+            requests: { cpu: 100m, memory: 384Mi }
+            limits: { memory: 768Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sehati
+  namespace: sehati
+  labels: { app: sehati }
+spec:
+  selector: { app: sehati }
+  ports:
+    - { name: http, port: 8080, targetPort: http }

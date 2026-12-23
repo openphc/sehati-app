@@ -1,0 +1,23 @@
+# Sehati on the CCE API host, under /sehati (Sehati itself runs with SEHATI_BASE_PATH=/sehati, so no path rewriting).
+# Lives in the sehati namespace, outside CCE's overlay: Traefik merges it with cce-dev's ingresses for the same host
+# and reuses the host's Let's Encrypt certificate.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: sehati
+  namespace: sehati
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls: "true"
+    traefik.ingress.kubernetes.io/router.tls.certresolver: le
+spec:
+  rules:
+    - host: api.cce.mdtlabs.org
+      http:
+        paths:
+          - path: /sehati
+            pathType: Prefix
+            backend:
+              service:
+                name: sehati
+                port: { number: 8080 }
