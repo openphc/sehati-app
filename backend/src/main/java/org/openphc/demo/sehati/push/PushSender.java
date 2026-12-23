@@ -36,8 +36,13 @@ public class PushSender {
     private final JsonMapper json;
     private final Clock clock;
 
+    /** Where Sehati is served ("" or e.g. "/sehati"): the notice link in a push is under it. */
+    private final String basePath;
+
     public PushSender(PushGateway gateway, ShNotificationRepository notifications,
-                      ShPushSubscriptionRepository subscriptions, JsonMapper json, Clock clock) {
+                      ShPushSubscriptionRepository subscriptions, JsonMapper json, Clock clock,
+                      @org.springframework.beans.factory.annotation.Value("${server.servlet.context-path:}") String basePath) {
+        this.basePath = basePath == null ? "" : basePath.replaceAll("/+$", "");
         this.gateway = gateway;
         this.notifications = notifications;
         this.subscriptions = subscriptions;
@@ -109,9 +114,10 @@ public class PushSender {
     byte[] payload(ShNotification n) {
         Map<String, Object> p = new LinkedHashMap<>();
         p.put("title", n.getTitle());
-        p.put("body", n.getBody());
+        // The title is usually the whole CCE text: no second line repeating it
+        p.put("body", n.getBody() == null || n.getBody().equals(n.getTitle()) ? "" : n.getBody());
         p.put("notificationId", n.getId().toString());
-        p.put("url", "/notices/" + n.getId());
+        p.put("url", basePath + "/notices/" + n.getId());   // under the base path (SEHATI_BASE_PATH)
         return json.writeValueAsString(p).getBytes(StandardCharsets.UTF_8);
     }
 }

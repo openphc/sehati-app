@@ -16,7 +16,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-/** National ID + PIN sign-in (AD-10) and the patient's inbox and push sign-up. */
+/** Patient ID + shared PIN sign-in (AD-10, here without Raqeem: Sehati's own registry) and the inbox and push sign-up. */
 class SignInTest extends IntegrationTest {
 
     @Test
@@ -39,22 +39,47 @@ class SignInTest extends IntegrationTest {
                         .param("nationalId", "NID-SA-1001").param("pin", "9999"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
-                .andExpect(jsonPath("$.detail").value("Wrong national ID or PIN"));
+                .andExpect(jsonPath("$.detail").value("Wrong patient ID or PIN"));
         mvc.perform(post("/api/login").contentType(MediaType.APPLICATION_FORM_URLENCODED)
                         .param("nationalId", "NID-SA-0000").param("pin", "1234"))
                 .andExpect(status().isUnauthorized());
     }
 
     @Test
-    void placeholderPatientCannotSignIn() throws Exception {
+    void malformedNationalIdOrPin_400_namingTheFields_wellFormedButWrongStays401() throws Exception {
+        mvc.perform(post("/api/login").contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                        .param("nationalId", "NID-SA-1001").param("pin", "123"))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.errors[0].field").value("pin"))
+                .andExpect(jsonPath("$.errors[0].message").value("must be exactly 4 digits"));
+        mvc.perform(post("/api/login").contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                        .param("nationalId", "NID-SA-1001").param("pin", "12a4"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post("/api/login").contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                        .param("nationalId", "NID SA/1001").param("pin", "12345"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors[*].field").value(org.hamcrest.Matchers.contains("nationalId", "pin")));
+        mvc.perform(post("/api/login").contentType(MediaType.APPLICATION_FORM_URLENCODED).param("pin", "1234"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors[0].field").value("nationalId"));
+        mvc.perform(post("/api/login").contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                        .param("nationalId", "NID-SA-1001").param("pin", "0000"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void placeholderPatientSignsInWithTheSharedPin_noPerPatientPin() throws Exception {
         String nid = newNid();
         jdbc.update("INSERT INTO sh_patient (id, national_id, source) VALUES (?, ?, 'cce')", UUID.randomUUID(), nid);
         mvc.perform(post("/api/login").contentType(MediaType.APPLICATION_FORM_URLENCODED)
                         .param("nationalId", nid).param("pin", ""))
-                .andExpect(status().isUnauthorized());
+                .andExpect(status().isBadRequest());   // an empty PIN is not even well formed
         mvc.perform(post("/api/login").contentType(MediaType.APPLICATION_FORM_URLENCODED)
-                        .param("nationalId", nid).param("pin", "1234"))
+                        .param("nationalId", nid).param("pin", "4321"))
                 .andExpect(status().isUnauthorized());
+        MockHttpSession session = signIn(nid, "1234");
+        mvc.perform(get("/api/me").session(session)).andExpect(jsonPath("$.nationalId").value(nid));
     }
 
     @Test

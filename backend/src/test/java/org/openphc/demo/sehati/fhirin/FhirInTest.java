@@ -47,7 +47,7 @@ class FhirInTest extends IntegrationTest {
         String id = UUID.randomUUID().toString();
 
         String location = deliver("/sehati/fhir/CommunicationRequest",
-                communicationRequest(id, nid, "check-in-overdue-sehati", "Sehati: reminder to attend the hospital"), id)
+                communicationRequest(id, nid, "check-in-overdue-sehati", "Reminder: please attend your hospital appointment."), id)
                 .andExpect(status().isCreated())
                 .andExpect(content().contentTypeCompatibleWith("application/fhir+json"))
                 .andExpect(jsonPath("$.resourceType").value("OperationOutcome"))
@@ -59,8 +59,8 @@ class FhirInTest extends IntegrationTest {
                 select n.title, n.body, n.category, n.severity, n.action_id, n.step_id, n.sla_status, n.priority, d.delivery_id
                 from sh_notification n join inbound_delivery d on d.id = n.delivery_id join sh_patient p on p.id = n.patient_id
                 where p.national_id = ?""", nid);
-        assertThat(row).containsEntry("title", "Reminder: please attend your hospital appointment")
-                .containsEntry("body", "Sehati: reminder to attend the hospital")
+        assertThat(row).containsEntry("title", "Reminder: please attend your hospital appointment.")   // CCE's text
+                .containsEntry("body", "Reminder: please attend your hospital appointment.")
                 .containsEntry("category", "reminder").containsEntry("severity", "high")
                 .containsEntry("action_id", "check-in-overdue-sehati").containsEntry("step_id", "check-in")
                 .containsEntry("sla_status", "overdue").containsEntry("priority", "urgent")
@@ -106,7 +106,7 @@ class FhirInTest extends IntegrationTest {
     }
 
     @Test
-    void unknownPatient_201_placeholderKeptWithoutPin_noticeVisibleOnceSeededWithAPin() throws Exception {
+    void unknownPatient_201_placeholderCreated_signsInWithTheSharedPinAndSeesTheNotice() throws Exception {
         String nid = newNid();
         String id = UUID.randomUUID().toString();
         deliver("/sehati/fhir/CommunicationRequest", communicationRequest(id, nid, "lab-result-sehati", "Sehati: results"), id)
@@ -117,16 +117,13 @@ class FhirInTest extends IntegrationTest {
         assertThat(notices(nid)).isEqualTo(1);
         verify(gateway, after(500).never()).send(anyString(), anyString(), anyString(), any());   // no subscription yet
 
-        // A placeholder cannot sign in
+        // The wrong PIN is refused; the shared PIN signs in (no Raqeem here: Sehati's own registry) and the notice is there
         mvc.perform(post("/api/login").contentType(MediaType.APPLICATION_FORM_URLENCODED)
-                .param("nationalId", nid).param("pin", "1234")).andExpect(status().isUnauthorized());
-
-        // Seeded later (E05 sets the PIN): the notice is already there
-        jdbc.update("update sh_patient set pin = '{noop}1234', given_name = 'Later' where national_id = ?", nid);
+                .param("nationalId", nid).param("pin", "9999")).andExpect(status().isUnauthorized());
         MockHttpSession session = signIn(nid, "1234");
         mvc.perform(get("/api/notifications").session(session)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(1))
-                .andExpect(jsonPath("$[0].title").value("Your hospital lab results are ready"));
+                .andExpect(jsonPath("$[0].title").value("Sehati: results"));   // the text CCE sends
     }
 
     @Test
@@ -213,5 +210,14 @@ class FhirInTest extends IntegrationTest {
 
     private long count(String sql, Object... args) {
         return jdbc.queryForObject(sql, Long.class, args);
+    }
+
+    @Test
+    void directPost_noTokenConfigured_isOpen_typeFromTheBody() throws Exception {
+        String nid = newNid();
+        String id = UUID.randomUUID().toString();
+        deliver("/sehati/fhir", communicationRequest(id, nid, "lab-result-sehati", "Sehati: results"), id)
+                .andExpect(status().isCreated());
+        assertThat(notices(nid)).isEqualTo(1);
     }
 }

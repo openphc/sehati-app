@@ -14,6 +14,9 @@ public class DemoSeedConfig {
 
     @Bean
     FlywayConfigurationCustomizer demoSeedLocation(@Value("${sehati.demo-seed:false}") boolean demoSeed) {
-        return config -> config.locations(demoSeed ? new String[] {SCHEMA, DEMO_SEED} : new String[] {SCHEMA});
+        // With the seed (V1000) already applied, a later schema migration (V2, V3, …) has a lower version: let Flyway
+        // apply it out of order instead of failing validation. The seed only inserts rows, so the order does not matter.
+        return config -> config.locations(demoSeed ? new String[] {SCHEMA, DEMO_SEED} : new String[] {SCHEMA})
+                .outOfOrder(demoSeed);
     }
 }

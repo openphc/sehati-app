@@ -22,7 +22,7 @@ class CommunicationRequestMapperTest {
         CommunicationRequest cr = FHIR.newJsonParser().parseResource(CommunicationRequest.class, REAL);
         assertThat(mapper.nationalId(cr)).contains("NID-SA-E2E-12");
         Notice n = mapper.notice(cr, "NID-SA-E2E-12");
-        assertThat(n.title()).isEqualTo("Your hospital appointment");
+        assertThat(n.title()).isEqualTo("Sehati: hospital appointment");   // the text CCE sends, whatever it says
         assertThat(n.body()).isEqualTo("Sehati: hospital appointment");
         assertThat(n.category()).isEqualTo("notification");
         assertThat(n.severity()).isEqualTo("medium");
@@ -45,18 +45,11 @@ class CommunicationRequestMapperTest {
     }
 
     @Test
-    void everyKnownActionHasAFriendlyTitle_unknownFallsBackToTheText() {
-        for (String action : new String[] {
-                // Stage 3
-                "upward-referral-sehati", "check-in-overdue-sehati", "lab-result-sehati", "medication-dispensed-sehati",
-                "downward-referral-sehati",
-                // journey event contract
-                "phc-referral-sehati", "phc-lab-result-sehati", "phc-dispensed-sehati", "phc-follow-up-sehati",
-                "phc-checkin-overdue-sehati", "phc-follow-up-overdue-sehati"}) {
-            assertThat(NoticeTitles.title(action, "text")).as(action).isNotEqualTo("text").isNotBlank();
-        }
-        assertThat(NoticeTitles.title("something-new", " Payload text ")).isEqualTo("Payload text");
-        assertThat(NoticeTitles.title(null, null)).isEqualTo("New notice from your care team");
-        assertThat(NoticeTitles.title(null, "x".repeat(300))).hasSize(200);
+    void theTitleIsTheTextCceSends_anyAction_longTextCut_noTextFallsBack() {
+        assertThat(NoticeTitles.title(" You have been referred to your PHC. Please book your appointment. "))
+                .isEqualTo("You have been referred to your PHC. Please book your appointment.");
+        assertThat(NoticeTitles.title(null)).isEqualTo("New notice from your care team");
+        assertThat(NoticeTitles.title("  ")).isEqualTo("New notice from your care team");
+        assertThat(NoticeTitles.title("x".repeat(300))).hasSize(200).endsWith("…");
     }
 }

@@ -54,6 +54,8 @@ dependencies {
 
 tasks.withType<Test> {
     useJUnitPlatform()
+    // -PpgImage=postgres:16: run the suite against another PostgreSQL (TestcontainersConfiguration)
+    project.findProperty("pgImage")?.let { systemProperty("sehati.test.postgres-image", it.toString()) }
 }
 
 // The React SPA (../frontend) is built with npm and bundled into the jar as static resources (AD-1).

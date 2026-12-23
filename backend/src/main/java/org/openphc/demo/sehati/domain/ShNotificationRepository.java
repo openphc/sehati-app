@@ -28,6 +28,13 @@ public interface ShNotificationRepository extends JpaRepository<ShNotification, 
 
     long countByPatientNationalIdAndReadAtIsNull(String nationalId);
 
+    /** "Mark all as read": every unread notice of the patient, at once. */
+    @Modifying
+    @Query("""
+            update ShNotification n set n.readAt = :at
+            where n.readAt is null and n.patient in (select p from ShPatient p where p.nationalId = :nationalId)""")
+    int markAllRead(String nationalId, Instant at);
+
     /** Set once, by the push sender after the first successful push. */
     @Modifying
     @Transactional

@@ -1,6 +1,9 @@
 package org.openphc.demo.sehati;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.openphc.demo.sehati.push.PushGateway;
+import org.openphc.demo.sehati.raqeem.RaqeemGateway;
+import org.openphc.demo.sehati.raqeem.RaqeemProperties;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -12,17 +15,21 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
+import java.util.List;
 import java.util.UUID;
 
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * One Spring context for every integration test (Testcontainers postgres:19, demo seed on), with the push service
- * stubbed: {@link #gateway} stands in for the browsers' push services.
+ * One Spring context for every integration test (Testcontainers postgres:19, demo seed on, shared PIN 1234), with
+ * the push service and Raqeem stubbed: {@link #gateway} stands in for the browsers' push services, {@link #raqeem} for
+ * Raqeem (by default: not configured, so sign-in uses Sehati's own registry and bookings are kept as NOT_SENT).
  */
 @SpringBootTest(properties = {
         "sehati.demo-seed=true",
+        "sehati.pin=1234",
         "sehati.vapid.public-key=BFakePublicKeyForTests",
         "sehati.vapid.private-key=fake-private",
         "logging.structured.format.console="})
@@ -33,6 +40,15 @@ public abstract class IntegrationTest {
     @Autowired protected MockMvc mvc;
     @Autowired protected JdbcTemplate jdbc;
     @MockitoBean protected PushGateway gateway;
+    @MockitoBean protected RaqeemGateway raqeem;
+
+    protected static final RaqeemProperties.Booking BOOKING =
+            RaqeemProperties.Booking.defaults(false, List.of("phc-referral-sehati"), "PHC-AL-NOOR", "Patient via Sehati");
+
+    @BeforeEach
+    void raqeemNotConfigured() {
+        when(raqeem.booking()).thenReturn(BOOKING);
+    }
 
     protected static String newNid() {
         return "NID-T-" + UUID.randomUUID().toString().substring(0, 8);

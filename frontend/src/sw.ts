@@ -20,12 +20,12 @@ self.addEventListener('push', (event) => {
   } catch {
     data = { body: event.data?.text() }
   }
-  const url = data.url || '/'
+  const url = data.url || new URL(self.registration.scope).pathname
   event.waitUntil((async () => {
     await self.registration.showNotification(data.title || 'Sehati', {
       body: data.body || '',
-      icon: '/icons/icon-192.png',
-      badge: '/icons/badge-96.png',
+      icon: new URL('icons/icon-192.png', self.registration.scope).href,   // under the base path
+      badge: new URL('icons/badge-96.png', self.registration.scope).href,
       tag: data.notificationId,
       data: { url },
     })
@@ -37,11 +37,11 @@ self.addEventListener('push', (event) => {
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close()
-  const path = ((event.notification.data as { url?: string } | null)?.url) || '/'
+  const path = ((event.notification.data as { url?: string } | null)?.url) || new URL(self.registration.scope).pathname
   const url = new URL(path, self.location.origin).href
   event.waitUntil((async () => {
     const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
-    const open = windows.find((w) => new URL(w.url).origin === self.location.origin)
+    const open = windows.find((w) => w.url.startsWith(self.registration.scope))   // a Sehati window, not another app on the host
     if (open) {
       await open.focus()
       open.postMessage({ type: 'sehati-open', url: path })

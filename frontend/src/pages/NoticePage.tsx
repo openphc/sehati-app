@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useParams } from 'react-router'
 import { api } from '../api'
 import { categoryLabel, fmtDateTime, severityClass, severityLabel } from '../format'
+import { BookAppointment } from '../components/BookAppointment'
 
 /** One notice; opening it marks it read (read status stays in Sehati). */
 export function NoticePage() {
@@ -38,12 +39,13 @@ export function NoticePage() {
       <Link to="/" className="back">← Inbox</Link>
       <p className="meta">{categoryLabel(n.category)} · <span className="sev">{severityLabel(n.severity)}</span></p>
       <h1>{n.title}</h1>
-      {n.body && <p className="body">{n.body}</p>}
+      {n.body && n.body !== n.title && <p className="body">{n.body}</p>}
       <dl className="facts">
         <dt>Received</dt><dd>{fmtDateTime(n.receivedAt)}</dd>
         <dt>Read</dt><dd>{fmtDateTime(n.readAt)}</dd>
         {n.stepId && (<><dt>Care step</dt><dd>{n.stepId}</dd></>)}
       </dl>
+      {n.bookable && <BookAppointment notice={n} />}
     </article>
   )
 }

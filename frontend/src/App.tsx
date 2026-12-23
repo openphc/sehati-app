@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, Navigate, Route, Routes, useNavigate } from 'react-router'
 import { api, ApiError } from './api'
 import { detachPush } from './push'
+import { routerPath } from './base'
 import { LoginPage } from './pages/LoginPage'
 import { InboxPage } from './pages/InboxPage'
 import { NoticePage } from './pages/NoticePage'
@@ -21,7 +22,7 @@ export function App() {
         void qc.invalidateQueries({ queryKey: ['notifications'] })
         void qc.invalidateQueries({ queryKey: ['me'] })
       } else if (msg?.type === 'sehati-open' && msg.url) {
-        navigate(msg.url)
+        navigate(routerPath(msg.url))   // the push link carries the base path
       }
     }
     navigator.serviceWorker.addEventListener('message', onMessage)
@@ -39,7 +40,7 @@ export function App() {
     return (
       <Routes>
         <Route path="/login" element={<LoginPage />} />
-        <Route path="*" element={<Navigate to="/login" replace state={{ from: location.pathname }} />} />
+        <Route path="*" element={<Navigate to="/login" replace state={{ from: routerPath(location.pathname) }} />} />
       </Routes>
     )
   }

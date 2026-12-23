@@ -1,5 +1,6 @@
 // Web Push in the browser: service worker registration and the patient's push subscription.
 import { api } from './api'
+import { BASE_PATH, withBase } from './base'
 
 export type PushState =
   | 'unsupported' // no service worker / Push API (for example iOS Safari outside an installed PWA)
@@ -13,8 +14,9 @@ export async function registerServiceWorker(): Promise<void> {
   if (!('serviceWorker' in navigator) || !window.isSecureContext) return
   try {
     // In development vite-plugin-pwa serves the worker as an ES module (devOptions).
-    await navigator.serviceWorker.register(import.meta.env.DEV ? '/dev-sw.js?dev-sw' : '/sw.js',
-      { scope: '/', type: import.meta.env.DEV ? 'module' : 'classic' })
+    // Under the base path: /sw.js with scope / locally, /sehati/sw.js with scope /sehati/ on a shared host.
+    await navigator.serviceWorker.register(import.meta.env.DEV ? '/dev-sw.js?dev-sw' : withBase('sw.js'),
+      { scope: import.meta.env.DEV ? '/' : BASE_PATH, type: import.meta.env.DEV ? 'module' : 'classic' })
   } catch (e) {
     console.warn('Service worker not registered', e)
   }

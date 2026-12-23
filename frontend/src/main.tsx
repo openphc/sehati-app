@@ -5,6 +5,7 @@ import { BrowserRouter } from 'react-router'
 import { App } from './App'
 import { ApiError } from './api'
 import { registerServiceWorker } from './push'
+import { ROUTER_BASENAME } from './base'
 import './styles.css'
 
 const queryClient: QueryClient = new QueryClient({
@@ -24,7 +25,7 @@ void registerServiceWorker()
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
-      <BrowserRouter>
+      <BrowserRouter basename={ROUTER_BASENAME || undefined}>
         <App />
       </BrowserRouter>
     </QueryClientProvider>

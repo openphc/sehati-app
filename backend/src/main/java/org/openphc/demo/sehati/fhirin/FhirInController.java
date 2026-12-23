@@ -22,9 +22,17 @@ import org.springframework.web.bind.annotation.RestController;
 import java.net.URI;
 
 /**
- * {@code fhir-in}: the deliveries of the sehati receiver adaptor, through OpenHIM (INV-9). The OpenHIM route keeps
- * the incoming path, so both {@code /fhir/{type}} and {@code /sehati/fhir/{type}} are served. A new delivery is 201
- * after the commit; a known delivery id is 200 with the same Location; only a body that is not FHIR R4 JSON is 400.
+ * {@code fhir-in}: CCE's deliveries for the patient app. Two ways in:
+ * <ul>
+ *   <li><b>direct</b> from CCE intelligence: {@code POST /sehati/fhir} (or {@code /fhir}), the resource type read from
+ *       the body. CCE's receiver-adaptor entry for {@code PATIENT_APP} points here; it sends its
+ *       {@code Authorization: Bearer} token, which {@link InboundTokenFilter} checks when {@code sehati.inbound-token}
+ *       is set;</li>
+ *   <li>through the sehati receiver adaptor and OpenHIM (the local harness): {@code /fhir/{type}} and
+ *       {@code /sehati/fhir/{type}}, as the OpenHIM route keeps the incoming path.</li>
+ * </ul>
+ * A new delivery is 201 after the commit; a known delivery id is 200 with the same Location; only a body that is not
+ * FHIR R4 JSON is 400.
  */
 @RestController
 public class FhirInController {
@@ -40,12 +48,19 @@ public class FhirInController {
         this.fhir = fhir;
     }
 
+    /** Direct from CCE: the resource type comes from the body. */
+    @PostMapping({"/fhir", "/sehati/fhir"})
+    public ResponseEntity<String> receiveDirect(@RequestBody(required = false) String body,
+                                                @RequestHeader(value = FhirCodes.DELIVERY_ID_HEADER, required = false) String deliveryId) {
+        return receive(null, body, deliveryId);
+    }
+
     @PostMapping({"/fhir/{type}", "/sehati/fhir/{type}"})
     public ResponseEntity<String> receive(@PathVariable String type,
                                           @RequestBody(required = false) String body,
                                           @RequestHeader(value = FhirCodes.DELIVERY_ID_HEADER, required = false) String deliveryId) {
         Parsed parsed = deliveries.parse(body, deliveryId);
-        if (!type.equals(parsed.resourceType())) {
+        if (type != null && !type.equals(parsed.resourceType())) {
             log.atWarn().addKeyValue("deliveryId", parsed.deliveryId()).addKeyValue("resourceType", parsed.resourceType())
                     .log("Delivery path names " + type + "; the body's resourceType is used");
         }

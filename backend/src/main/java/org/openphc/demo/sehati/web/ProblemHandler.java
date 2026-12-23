@@ -1,5 +1,6 @@
 package org.openphc.demo.sehati.web;
 
+import org.openphc.demo.sehati.domain.BookingRejectedException;
 import org.openphc.demo.sehati.domain.NotFoundException;
 import org.springframework.core.NestedExceptionUtils;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -18,6 +19,11 @@ public class ProblemHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(NotFoundException.class)
     ProblemDetail notFound(NotFoundException e) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, e.getMessage());
+    }
+
+    @ExceptionHandler(BookingRejectedException.class)
+    ProblemDetail bookingRejected(BookingRejectedException e) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.valueOf(e.status()), e.getMessage());
     }
 
     /** 409 only when a unique key lost a race (for example one browser subscribing twice at once); any other violation is a bug. */

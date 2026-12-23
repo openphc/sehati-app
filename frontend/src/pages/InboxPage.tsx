@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import { api } from '../api'
 import { categoryLabel, relativeTime, severityClass, severityLabel } from '../format'
@@ -15,16 +15,33 @@ export function InboxPage() {
   }, [])
 
   const unread = notices.data?.filter((n) => !n.readAt).length ?? 0
+  const qc = useQueryClient()
+  const readAll = useMutation({
+    mutationFn: api.markAllRead,
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['notifications'] })
+      void qc.invalidateQueries({ queryKey: ['me'] })
+    },
+  })
 
   return (
     <>
       <EnableNotifications />
       <div className="row between inbox-head">
         <h2>Inbox</h2>
-        {unread > 0 && <span className="pill">{unread} new</span>}
+        {(notices.data?.length ?? 0) > 0 && (
+          <div className="row inbox-actions">
+            {unread > 0 && <span className="pill">{unread} new</span>}
+            <button type="button" className="link" disabled={unread === 0 || readAll.isPending}
+                    title={unread === 0 ? 'All notices are read' : undefined} onClick={() => readAll.mutate()}>
+              Mark all as read
+            </button>
+          </div>
+        )}
       </div>
       {notices.isPending && <p className="muted">Loading…</p>}
       {notices.isError && <p className="error">Could not load your notices: {notices.error.message}</p>}
+      {readAll.isError && <p className="error">Could not mark the notices read: {readAll.error.message}</p>}
       {notices.data?.length === 0 && (
         <div className="card empty muted">No notices yet. Referrals, results, medicines and reminders from your care team appear here.</div>
       )}
@@ -40,6 +57,11 @@ export function InboxPage() {
                 <time dateTime={n.receivedAt} className="muted small">{relativeTime(n.receivedAt, now)}</time>
               </div>
               <div className="title">{n.title}</div>
+              {n.bookable && (
+                <span className={`chip ${n.booking?.status === 'SENT' ? 'ok' : ''}`}>
+                  {n.booking?.status === 'SENT' ? 'Appointment requested' : 'Book appointment'}
+                </span>
+              )}
               {n.body && n.body !== n.title && <div className="preview muted">{n.body}</div>}
             </Link>
           </li>

@@ -52,6 +52,12 @@ public class InboxService {
         return n;
     }
 
+    /** Marks every unread notice of the patient read; the number marked. */
+    @Transactional
+    public int markAllRead(String nationalId) {
+        return notifications.markAllRead(nationalId, clock.instant());
+    }
+
     @Transactional(readOnly = true)
     public List<ShNotification> timeline(String nationalId) {
         return notifications.timeline(nationalId);

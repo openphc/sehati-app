@@ -59,12 +59,14 @@ class PushSenderTest extends IntegrationTest {
                 .andExpect(status().isCreated());
 
         verify(gateway, timeout(3000)).send(eq(endpoint), eq("p256dh-key"), eq("auth-secret"), any());
+        // verify() can return while the answer above is still running: wait for it before reading what it saw
+        await().atMost(Duration.ofSeconds(3)).until(() -> !committedRowsSeenByPush.isEmpty());
         assertThat(committedRowsSeenByPush).containsExactly(1L);
         JsonNode p = json.readTree(payloads.get(0));
         String noticeId = jdbc.queryForObject("select n.id::text from sh_notification n join sh_patient s on s.id = n.patient_id where s.national_id = ?",
                 String.class, nid);
-        assertThat(p.get("title").asString()).isEqualTo("Your PHC follow-up appointment");
-        assertThat(p.get("body").asString()).isEqualTo("Go to your PHC");
+        assertThat(p.get("title").asString()).isEqualTo("Go to your PHC");   // CCE's text
+        assertThat(p.get("body").asString()).isEmpty();                      // not repeated
         assertThat(p.get("notificationId").asString()).isEqualTo(noticeId);
         assertThat(p.get("url").asString()).isEqualTo("/notices/" + noticeId);
         await().atMost(Duration.ofSeconds(3)).until(() -> pushSentAt(nid) != null);

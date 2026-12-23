@@ -39,7 +39,7 @@ public class CommunicationRequestMapper {
                 .findFirst().orElse(null);
         String actionId = extension(cr, FhirCodes.EXT_ACTION_ID);
         return new Notice(nationalId,
-                NoticeTitles.title(actionId, text),
+                NoticeTitles.title(text),
                 text == null ? "" : text.strip(),
                 category(cr.getCategory()),
                 extension(cr, FhirCodes.EXT_SEVERITY),
