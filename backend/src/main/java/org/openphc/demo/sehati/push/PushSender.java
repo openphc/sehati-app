@@ -79,11 +79,17 @@ public class PushSender {
                     .log("Web Push is off (no VAPID keys): the inbox shows the notice on its next poll");
             return 0;
         }
-        byte[] payload = payload(n);
+        byte[] payload = payload(n, false);
+        byte[] named = null;
         int accepted = 0;
         for (ShPushSubscription s : subs) {
             try {
-                int status = gateway.send(s.getEndpoint(), s.getP256dh(), s.getAuth(), payload);
+                // A browser that gets a whole family's pushes: say whom this one is for
+                boolean shared = subscriptions.countByEndpoint(s.getEndpoint()) > 1;
+                if (shared && named == null) {
+                    named = payload(n, true);
+                }
+                int status = gateway.send(s.getEndpoint(), s.getP256dh(), s.getAuth(), shared ? named : payload);
                 if (status >= 200 && status < 300) {
                     accepted++;
                 } else if (status == 404 || status == 410) {
@@ -110,12 +116,20 @@ public class PushSender {
         return accepted;
     }
 
-    /** The service worker shows {@code title}/{@code body} and opens {@code url} on click. */
-    byte[] payload(ShNotification n) {
+    /**
+     * The service worker shows {@code title}/{@code body} and opens {@code url} on click. {@code forWhom}: the browser
+     * gets several patients' pushes (one mobile number, a family), so the body starts with "For <name>".
+     */
+    byte[] payload(ShNotification n, boolean forWhom) {
         Map<String, Object> p = new LinkedHashMap<>();
         p.put("title", n.getTitle());
         // The title is usually the whole CCE text: no second line repeating it
-        p.put("body", n.getBody() == null || n.getBody().equals(n.getTitle()) ? "" : n.getBody());
+        String body = n.getBody() == null || n.getBody().equals(n.getTitle()) ? "" : n.getBody();
+        if (forWhom) {
+            String who = "For " + n.getPatient().displayName();
+            body = body.isEmpty() ? who : who + "\n" + body;
+        }
+        p.put("body", body);
         p.put("notificationId", n.getId().toString());
         p.put("url", basePath + "/notices/" + n.getId());   // under the base path (SEHATI_BASE_PATH)
         return json.writeValueAsString(p).getBytes(StandardCharsets.UTF_8);

@@ -1,0 +1,29 @@
+# Lets CCE intelligence (namespace cce-dev) open connections to Sehati.
+# Dev limits where intelligence may connect; this adds Sehati to that list
+# without touching the existing policies. Apply on its own (it lives in cce-dev,
+# so it is not part of kustomization.yaml):
+#   kubectl apply -f cce-intelligence-egress.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: intelligence-to-sehati
+  namespace: cce-dev
+  labels:
+    app.kubernetes.io/part-of: sehati
+spec:
+  podSelector:
+    matchLabels:
+      app: cce-intelligence-service
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: sehati
+          podSelector:
+            matchLabels:
+              app: sehati
+      ports:
+        - protocol: TCP
+          port: 8080

@@ -7,6 +7,8 @@ import { routerPath } from './base'
 import { LoginPage } from './pages/LoginPage'
 import { InboxPage } from './pages/InboxPage'
 import { NoticePage } from './pages/NoticePage'
+import { ChooseProfilePage } from './pages/ChooseProfilePage'
+import { PatientSwitcher } from './components/PatientSwitcher'
 
 export function App() {
   const me = useQuery({ queryKey: ['me'], queryFn: api.me })
@@ -52,22 +54,24 @@ export function App() {
     navigate('/login')
   }
 
+  const current = me.data!
   return (
     <div className="app">
       <header className="topbar">
         <Link to="/" className="brand">Sehati</Link>
         <div className="user">
-          <span>{me.data!.displayName}</span>
+          {current.chosen && <PatientSwitcher me={current} />}
           <button className="link" onClick={logout}>Sign out</button>
         </div>
       </header>
       <main>
-        <Routes>
+        {/* Signed in with a mobile number several patients share: pick whom to view first */}
+        {!current.chosen ? <ChooseProfilePage me={current} /> : <Routes>
           <Route path="/" element={<InboxPage />} />
           <Route path="/notices" element={<Navigate to="/" replace />} />
           <Route path="/notices/:id" element={<NoticePage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
+        </Routes>}
       </main>
     </div>
   )

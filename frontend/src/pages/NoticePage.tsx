@@ -46,6 +46,7 @@ export function NoticePage() {
         {n.stepId && (<><dt>Care step</dt><dd>{n.stepId}</dd></>)}
       </dl>
       {n.bookable && <BookAppointment notice={n} />}
+      {!n.bookable && n.notBookableReason && <p className="note booking-later">{n.notBookableReason}</p>}
     </article>
   )
 }

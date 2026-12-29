@@ -59,7 +59,8 @@ export function InboxPage() {
               <div className="title">{n.title}</div>
               {n.bookable && (
                 <span className={`chip ${n.booking?.status === 'SENT' ? 'ok' : ''}`}>
-                  {n.booking?.status === 'SENT' ? 'Appointment requested' : 'Book appointment'}
+                  {n.booking?.status !== 'SENT' ? 'Book appointment'
+                    : n.booking.appointment ? 'Appointment booked' : 'Booking received'}
                 </span>
               )}
               {n.body && n.body !== n.title && <div className="preview muted">{n.body}</div>}

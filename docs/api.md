@@ -34,6 +34,10 @@ Example body (what CCE sends for the Stage 1 referral; shortened):
   "category": [{ "coding": [{ "system": "http://terminology.hl7.org/CodeSystem/communication-category", "code": "notification" }] }],
   "subject":   { "type": "Patient", "identifier": { "system": "http://openphc.org/fhir/patient-upid", "value": "<UPID>" } },
   "recipient": [{ "type": "Patient", "identifier": { "system": "http://openphc.org/fhir/patient-upid", "value": "<UPID>" } }],
+  "about": [
+    { "type": "PlanDefinition", "identifier": { "system": "http://openphc.org/fhir/protocol-canonical", "value": "http://openphc.org/PlanDefinition/saudi-diabetes-journey|1.0.0" } },
+    { "reference": "ServiceRequest/REF-2026-00031" }
+  ],
   "payload": [{ "contentString": "Referral to the PHC has been issued. Please book an appointment." }],
   "reasonCode": [{ "coding": [{ "system": "http://openphc.org/fhir/CodeSystem/cce-trigger-reason", "code": "completion" }] }],
   "authoredOn": "2026-12-22T04:43:59.746Z",
@@ -48,7 +52,8 @@ Example body (what CCE sends for the Stage 1 referral; shortened):
 ```
 
 An overdue reminder also has `cce-sla-status` = `overdue`, `cce-step-status` = `not-started` and trigger reason
-`overdue`.
+`overdue`. The `ServiceRequest` in `about` is the referral the step completed (Raqeem's referral id): Sehati keeps it on
+the notice, and a booking is based on it. Identifier-only `about` entries (the PlanDefinition) are ignored.
 
 Answers:
 
@@ -77,17 +82,31 @@ curl -i -X POST http://localhost:8122/sehati/fhir \
 
 | Endpoint | Body | Answer |
 |---|---|---|
-| `POST /api/login` | form: `nationalId` (the UPID), `pin` | `204` + cookie. `400` malformed (field `errors`), `401` "Wrong patient ID or PIN", `503` Raqeem unreachable for a patient Sehati does not know |
+| `POST /api/login` | form: `login` (a mobile number or a patient ID/UPID), `pin` | `204` + cookie. `400` malformed (field `errors`), `401` "Wrong mobile number, patient ID or PIN" or "No patient with this mobile number", `503` Raqeem unreachable and Sehati cannot sign the patient in on its own copy |
 | `POST /api/logout` | none | `204` |
 
+`login` is a mobile number when, without spaces, dashes, dots and parentheses, it is `+` (optional) and 9 to 15
+digits; anything else is a patient ID (letters, digits and `-`, at most 50). A mobile number signs in to an account
+holding **every patient on that number** (a family may share one); a patient ID to an account of one.
+
 Every other `/api` call without a session: `401` "Sign in first".
+
+### Account and the patient being viewed
+
+Every inbox, booking and push call is about the **selected** patient of the account. After sign-in it is the first
+patient; with several, the app asks whom to view first (`chosen` is `false` until then).
+
+| Endpoint | Answer |
+|---|---|
+| `GET /api/me` | `{nationalId, givenName, familyName, displayName, phone, unread, profiles, chosen}`: the selected patient, every patient on the account (`profiles`: `[{nationalId, displayName, unread}]`), and whether one was picked |
+| `GET /api/profiles` | `[{nationalId, displayName, unread}]` |
+| `POST /api/profiles/{nationalId}/select` | View this patient: answers as `/api/me` (`chosen` true). `403` when the patient is not on the account |
 
 ### Patient and inbox
 
 | Endpoint | Answer |
 |---|---|
-| `GET /api/me` | `{nationalId, givenName, familyName, displayName, phone, unread}` |
-| `GET /api/notifications` | Array of notices, unread first, then newest |
+| `GET /api/notifications` | Array of the selected patient's notices, unread first, then newest |
 | `GET /api/notifications/{id}` | One notice; `404` if it is not the patient's |
 | `POST /api/notifications/{id}/read` | The notice, marked read (first time only) |
 | `POST /api/notifications/read-all` | `{"marked": <count>}`; every unread notice of the patient |
@@ -100,31 +119,46 @@ A notice:
   "category": "notification", "severity": "medium", "priority": "urgent",
   "actionId": "phc-referral-sehati", "stepId": "phc-referral", "slaStatus": null,
   "authoredOn": "…", "receivedAt": "…", "readAt": null,
-  "bookable": true,
-  "booking": { "id": "…", "preferredDate": "2026-12-23", "status": "NOT_SENT", "attempts": 0,
-               "httpStatus": null, "sentAt": null, "updatedAt": "…" }
+  "referralId": "REF-2026-00031",
+  "bookable": true, "notBookableReason": null, "bookingFrom": "2026-12-29", "bookingTo": "2027-01-11",
+  "booking": {
+    "id": "…", "preferredDate": "2026-12-29", "facilityId": "Sample PHC", "status": "SENT", "attempts": 1,
+    "httpStatus": 201, "outcome": null, "message": null, "sentAt": "…", "updatedAt": "…", "zone": "Asia/Kolkata",
+    "appointment": { "id": "HLC-APP-2026-00001", "status": "booked", "start": "2026-12-29T03:30:00Z",
+                     "end": "2026-12-29T03:45:00Z", "practitioner": "Dr Sample Doctor", "location": "Sample PHC" }
+  }
 }
 ```
+
+- `bookable`: the action id is in `SEHATI_BOOKING_ACTION_IDS` and the notice has a `referralId`. A referral notice
+  without one has `bookable: false` and `notBookableReason` "This referral can't be booked from Sehati yet".
+- `bookingFrom`/`bookingTo`: tomorrow and 14 days ahead in the booking zone (only when bookable).
+- `booking.outcome`/`message`: Raqeem's refusal code (`no_slot`, `referral_closed`, `already_booked`, …) or Sehati's own
+  (`switched_off`, `unreachable`, `refused`), and what to tell the patient. See
+  [raqeem-integration.md](raqeem-integration.md).
+- `booking.appointment`: what Raqeem booked, once read back (`null` until then); show `start` in `booking.zone`.
 
 ### Booking
 
 | Endpoint | Body | Answer |
 |---|---|---|
-| `POST /api/notifications/{id}/booking` | `{"preferredDate": "YYYY-MM-DD"}` | The notice with its booking. `400` date outside today … one year ahead; `409` not bookable or already sent |
+| `GET /api/facilities` | none | `[{id, name, preselected}]`: Raqeem's facilities (kept 5 min); `preselected`: the only one. Only these facilities can be booked. `503` Raqeem unreachable and nothing to fall back on |
+| `POST /api/notifications/{id}/booking` | `{"preferredDate": "YYYY-MM-DD", "facilityId": "<Location id>"}` | The notice with its booking. `400` day outside tomorrow … 14 days ahead, or no facility (none sent and no default) while booking is on; `409` not bookable (`detail` says why) or already sent |
 
-Booking status: `SENT` (Raqeem accepted; final), `FAILED` (refused or unreachable; can be sent again), `NOT_SENT`
-(booking switched off; sent later with another call).
+Booking status: `SENT` (Raqeem has it: `201`/`202`, or `already_booked`; final), `FAILED` (refused or unreachable;
+can be sent again, with another day or facility too), `NOT_SENT` (booking switched off; sent later with another
+call). Raqeem books the earliest free slot on the day asked for.
 
 ### Push
 
 | Endpoint | Body | Answer |
 |---|---|---|
 | `GET /api/push/public-key` (open) | none | `{publicKey, enabled}` |
-| `POST /api/push/subscription` | the browser's `PushSubscription.toJSON()` | `204`; a known endpoint moves to the signed-in patient |
-| `DELETE /api/push/subscription` | `{"endpoint": "…"}` | `204` |
+| `POST /api/push/subscription` | the browser's `PushSubscription.toJSON()` | `204`; the browser now gets the pushes of every patient on the account (rows for anyone else on that endpoint are dropped) |
+| `DELETE /api/push/subscription` | `{"endpoint": "…"}` | `204`; for every patient on the account |
 
 The push message itself: `{"title", "body", "notificationId", "url": "/notices/<id>"}`; `body` is empty when it
-would repeat the title.
+would repeat the title. When the browser gets several patients' pushes, `body` starts with "For <patient name>".
 
 ### Demo
 

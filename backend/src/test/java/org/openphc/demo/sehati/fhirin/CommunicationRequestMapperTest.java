@@ -31,6 +31,31 @@ class CommunicationRequestMapperTest {
         assertThat(n.stepId()).isEqualTo("upward-referral");
         assertThat(n.slaStatus()).isNull();
         assertThat(n.authoredOn()).hasToString("2026-11-11T17:30:04.749Z");
+        assertThat(n.referralId()).isNull();   // about names only the PlanDefinition (identifier only)
+    }
+
+    @Test
+    void theReferralIsTheFirstAboutReferenceToAServiceRequest() {
+        String withReferral = REAL.replace(
+                "\"about\":[{\"type\":\"PlanDefinition\"",
+                "\"about\":[{\"reference\":\"Patient/NID-SA-E2E-12\"},{\"reference\":\"ServiceRequest/REF-2026-00031\"},"
+                        + "{\"reference\":\"ServiceRequest/REF-LATER\"},{\"type\":\"PlanDefinition\"");
+        CommunicationRequest cr = FHIR.newJsonParser().parseResource(CommunicationRequest.class, withReferral);
+        assertThat(mapper.notice(cr, "NID-SA-E2E-12").referralId()).isEqualTo("REF-2026-00031");
+
+        CommunicationRequest absolute = new CommunicationRequest();
+        absolute.addAbout().setReference("https://raqeem.example/fhir/ServiceRequest/REF-9");
+        assertThat(mapper.referralId(absolute)).contains("REF-9");
+
+        CommunicationRequest typed = new CommunicationRequest();
+        typed.addAbout().setType("ServiceRequest").getIdentifier().setValue("REF-ID-ONLY");   // identifier only: skipped
+        typed.addAbout().setReference("REF-10").setType("ServiceRequest");
+        assertThat(mapper.referralId(typed)).contains("REF-10");
+
+        CommunicationRequest none = new CommunicationRequest();
+        none.addAbout().setReference("Encounter/E-1");
+        assertThat(mapper.referralId(none)).isEmpty();
+        assertThat(mapper.referralId(new CommunicationRequest())).isEmpty();
     }
 
     @Test

@@ -9,7 +9,7 @@ import jakarta.persistence.Table;
 import java.time.Instant;
 import java.util.UUID;
 
-/** A browser's Web Push subscription for one patient (the endpoint is unique). */
+/** A browser's Web Push subscription for one patient (unique per endpoint and patient: a family shares a browser). */
 @Entity
 @Table(name = "sh_push_subscription")
 public class ShPushSubscription {
@@ -36,7 +36,7 @@ public class ShPushSubscription {
         this.createdAt = now;
     }
 
-    /** The same browser subscribing again (possibly signed in as another patient) takes over the endpoint. */
+    /** The same browser subscribing again: fresh keys and user agent. */
     public void update(ShPatient patient, String p256dh, String auth, String userAgent) {
         this.patient = patient;
         this.p256dh = p256dh;

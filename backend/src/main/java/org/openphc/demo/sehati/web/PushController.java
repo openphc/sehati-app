@@ -9,7 +9,6 @@ import org.openphc.demo.sehati.web.ApiDtos.PublicKey;
 import org.openphc.demo.sehati.web.ApiDtos.SubscriptionInput;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -39,15 +38,16 @@ public class PushController {
     }
 
     @PostMapping("/subscription")
-    public ResponseEntity<Void> subscribe(Authentication auth, @Valid @RequestBody SubscriptionInput in,
+    public ResponseEntity<Void> subscribe(CurrentPatient patient, @Valid @RequestBody SubscriptionInput in,
                                           @RequestHeader(value = HttpHeaders.USER_AGENT, required = false) String userAgent) {
-        subscriptions.subscribe(auth.getName(), in.endpoint(), in.keys().p256dh(), in.keys().auth(), userAgent);
+        // Every patient on the account: a family sharing a phone gets everyone's pushes, whoever is being viewed
+        subscriptions.subscribe(patient.profiles(), in.endpoint(), in.keys().p256dh(), in.keys().auth(), userAgent);
         return ResponseEntity.noContent().build();
     }
 
     @DeleteMapping("/subscription")
-    public ResponseEntity<Void> unsubscribe(Authentication auth, @Valid @RequestBody EndpointInput in) {
-        subscriptions.unsubscribe(auth.getName(), in.endpoint());
+    public ResponseEntity<Void> unsubscribe(CurrentPatient patient, @Valid @RequestBody EndpointInput in) {
+        subscriptions.unsubscribe(patient.profiles(), in.endpoint());
         return ResponseEntity.noContent().build();
     }
 }

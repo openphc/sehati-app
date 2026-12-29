@@ -5,6 +5,17 @@ const dateTime = new Intl.DateTimeFormat('en-GB', {
 
 export const fmtDateTime = (iso: string | null | undefined) => (iso ? dateTime.format(new Date(iso)) : '—')
 
+/** A time in the site's time zone (the booking zone the server sends, e.g. Asia/Kolkata): "Tue 29 Dec, 09:00". */
+export function fmtInZone(iso: string, zone: string): string {
+  try {
+    return new Intl.DateTimeFormat('en-GB', {
+      timeZone: zone, weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
+    }).format(new Date(iso))
+  } catch {
+    return fmtDateTime(iso)   // a zone this browser does not know
+  }
+}
+
 /** "just now", "5 min ago", "3 h ago", "yesterday", else the Riyadh date. */
 export function relativeTime(iso: string, now = Date.now()): string {
   const secs = Math.max(0, Math.round((now - new Date(iso).getTime()) / 1000))

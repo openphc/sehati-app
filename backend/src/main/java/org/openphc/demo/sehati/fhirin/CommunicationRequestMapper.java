@@ -1,5 +1,6 @@
 package org.openphc.demo.sehati.fhirin;
 
+import org.hl7.fhir.instance.model.api.IIdType;
 import org.hl7.fhir.r4.model.CodeableConcept;
 import org.hl7.fhir.r4.model.CommunicationRequest;
 import org.hl7.fhir.r4.model.Extension;
@@ -17,8 +18,9 @@ import java.util.stream.Stream;
 
 /**
  * Reads what Sehati shows from a CCE CommunicationRequest: the patient (the {@code patient-upid} identifier, recipient
- * first, then subject: INV-3), the payload text, the category, and the {@code cce-*} extensions (severity, action id,
- * step id, SLA status).
+ * first, then subject: INV-3), the payload text, the category, the {@code cce-*} extensions (severity, action id,
+ * step id, SLA status) and the referral the notice is about ({@code about}: CCE adds the resource that completed the
+ * step, e.g. {@code {"reference":"ServiceRequest/REF-2026-00031"}}, next to the identifier-only PlanDefinition).
  */
 @Component
 public class CommunicationRequestMapper {
@@ -47,8 +49,30 @@ public class CommunicationRequestMapper {
                 actionId,
                 extension(cr, FhirCodes.EXT_STEP_ID),
                 extension(cr, FhirCodes.EXT_SLA_STATUS),
-                cr.hasAuthoredOn() ? cr.getAuthoredOn().toInstant() : null);
+                cr.hasAuthoredOn() ? cr.getAuthoredOn().toInstant() : null,
+                referralId(cr).orElse(null));
     }
+
+    /**
+     * The id of the first {@code about} entry that references a ServiceRequest ({@code ServiceRequest/<id>}, also as an
+     * absolute URL, or a bare id with {@code type} ServiceRequest). Identifier-only entries (the PlanDefinition) are
+     * skipped.
+     */
+    public Optional<String> referralId(CommunicationRequest cr) {
+        for (Reference ref : cr.getAbout()) {
+            if (!ref.hasReference()) {
+                continue;
+            }
+            IIdType id = ref.getReferenceElement();
+            String type = id.hasResourceType() ? id.getResourceType() : ref.getType();
+            if (SERVICE_REQUEST.equals(type) && id.hasIdPart() && !id.getIdPart().isBlank() && id.getIdPart().length() <= 128) {
+                return Optional.of(id.getIdPart().strip());
+            }
+        }
+        return Optional.empty();
+    }
+
+    private static final String SERVICE_REQUEST = "ServiceRequest";
 
     private static Optional<String> upid(Reference ref) {
         if (ref == null || !ref.hasIdentifier()) {

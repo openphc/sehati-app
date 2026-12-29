@@ -31,6 +31,8 @@ public class ShNotification {
     private String actionId;
     private String stepId;
     private String slaStatus;
+    /** Raqeem's referral (ServiceRequest id) from CommunicationRequest.about: what a booking is based on. */
+    private String referralId;
     private Instant authoredOn;
     private Instant receivedAt;
     private Instant pushSentAt;
@@ -51,6 +53,7 @@ public class ShNotification {
         this.actionId = notice.actionId();
         this.stepId = notice.stepId();
         this.slaStatus = notice.slaStatus();
+        this.referralId = notice.referralId();
         this.authoredOn = notice.authoredOn();
         this.receivedAt = now;
     }
@@ -73,6 +76,7 @@ public class ShNotification {
     public String getActionId() { return actionId; }
     public String getStepId() { return stepId; }
     public String getSlaStatus() { return slaStatus; }
+    public String getReferralId() { return referralId; }
     public Instant getAuthoredOn() { return authoredOn; }
     public Instant getReceivedAt() { return receivedAt; }
     public Instant getPushSentAt() { return pushSentAt; }

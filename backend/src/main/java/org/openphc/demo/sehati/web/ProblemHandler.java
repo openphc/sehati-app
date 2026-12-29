@@ -2,6 +2,7 @@ package org.openphc.demo.sehati.web;
 
 import org.openphc.demo.sehati.domain.BookingRejectedException;
 import org.openphc.demo.sehati.domain.NotFoundException;
+import org.openphc.demo.sehati.raqeem.RaqeemClient.RaqeemUnavailableException;
 import org.springframework.core.NestedExceptionUtils;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
@@ -24,6 +25,13 @@ public class ProblemHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(BookingRejectedException.class)
     ProblemDetail bookingRejected(BookingRejectedException e) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.valueOf(e.status()), e.getMessage());
+    }
+
+    /** Raqeem could not give Sehati what the page needs (the facility list). */
+    @ExceptionHandler(RaqeemUnavailableException.class)
+    ProblemDetail raqeemUnavailable(RaqeemUnavailableException e) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE,
+                "Your PHC's system cannot be reached right now. Please try again in a moment");
     }
 
     /** 409 only when a unique key lost a race (for example one browser subscribing twice at once); any other violation is a bug. */

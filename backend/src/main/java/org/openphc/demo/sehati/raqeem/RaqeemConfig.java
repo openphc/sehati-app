@@ -20,6 +20,8 @@ public class RaqeemConfig {
 
     @Bean
     RaqeemGateway raqeemGateway(RaqeemProperties props, FhirContext fhir) {
+        props.booking().localTime();   // fail at startup, not at the first booking, on a bad SEHATI_BOOKING_TIME
+        props.booking().zoneId();      // ... or SEHATI_BOOKING_ZONE (the booking window is checked even without Raqeem)
         if (!props.configured()) {
             log.atInfo().log("Raqeem not configured (sehati.raqeem.base-url): sign-in uses Sehati's own registry only, "
                     + "bookings are kept as NOT_SENT");
@@ -39,12 +41,18 @@ public class RaqeemConfig {
                         : authorization.substring(0, authorization.indexOf(' ')))
                 .addKeyValue("authHeader", props.authHeaderName())
                 .addKeyValue("patientPath", props.patient().pathOrDefault())
+                .addKeyValue("phonePath", props.patient().phonePathOrDefault())
                 .addKeyValue("booking", props.booking().enabled())
                 .addKeyValue("bookingPath", props.booking().pathOrDefault())
+                .addKeyValue("bookingZone", props.booking().zoneId())
                 .log("Raqeem configured");
         if (!props.patient().pathOrDefault().contains("{upid}")) {
             log.atWarn().addKeyValue("patientPath", props.patient().pathOrDefault())
                     .log("The Raqeem patient path has no {upid}: every sign-in asks Raqeem for the same thing");
+        }
+        if (!props.patient().phonePathOrDefault().contains("{phone}")) {
+            log.atWarn().addKeyValue("phonePath", props.patient().phonePathOrDefault())
+                    .log("The Raqeem phone path has no {phone}: every sign-in by mobile number asks Raqeem for the same thing");
         }
         return new RaqeemGateway(new RaqeemClient(builder.build(), fhir, props), props);
     }

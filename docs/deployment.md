@@ -61,9 +61,10 @@ Loading an image by hand with `k3s ctr images import` still works as a fallback.
 
 ## Turning booking on
 
-When the Raqeem team confirms the endpoint (see [raqeem-integration.md](raqeem-integration.md)): set
-`SEHATI_BOOKING_ENABLED=true` and `SEHATI_BOOKING_PERFORMER`, restart. Patients can then send saved bookings with
-**Send again**.
+When Raqeem's inbound is switched on for Sehati's key (see [raqeem-integration.md](raqeem-integration.md)): set
+`SEHATI_BOOKING_ENABLED=true` (and, if needed, `SEHATI_BOOKING_ZONE`), restart.
+Patients can then send saved bookings with **Send again**. A referral notice is bookable only when CCE names the
+referral in `CommunicationRequest.about`.
 
 ## Troubleshooting
 

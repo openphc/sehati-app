@@ -119,7 +119,7 @@ class FhirInTest extends IntegrationTest {
 
         // The wrong PIN is refused; the shared PIN signs in (no Raqeem here: Sehati's own registry) and the notice is there
         mvc.perform(post("/api/login").contentType(MediaType.APPLICATION_FORM_URLENCODED)
-                .param("nationalId", nid).param("pin", "9999")).andExpect(status().isUnauthorized());
+                .param("login", nid).param("pin", "9999")).andExpect(status().isUnauthorized());
         MockHttpSession session = signIn(nid, "1234");
         mvc.perform(get("/api/notifications").session(session)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(1))

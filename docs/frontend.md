@@ -10,15 +10,18 @@ Code: `frontend/`. The production build is bundled into the backend jar and serv
 | File | What |
 |---|---|
 | `src/main.tsx` | Query client (no retries, refetch on focus; a `401` sends the app back to sign-in), router, service worker registration |
-| `src/App.tsx` | Loads `/api/me`, picks signed-in or signed-out routes, top bar with sign-out, listens to messages from the service worker |
+| `src/App.tsx` | Loads `/api/me`, picks signed-in or signed-out routes (or the "Who are you viewing?" page), top bar with the patient switcher and sign-out, listens to messages from the service worker |
 | `src/api.ts` | Typed client for the REST API (`fetch`, same origin, session cookie); turns problem+json into `ApiError` |
 | `src/push.ts` | Service worker registration, push state, enable/disable push, re-sending the subscription after sign-in |
 | `src/sw.ts` | The service worker: shows each push as a system notification and opens the notice on click |
-| `src/format.ts` | Labels and formatting: severity (`medium` → "Notice"), category, relative time, dates |
-| `src/pages/LoginPage.tsx` | Sign-in with UPID and PIN |
+| `src/format.ts` | Labels and formatting: severity (`medium` → "Notice"), category, relative time, dates, a time in the booking zone |
+| `src/profiles.ts` | Switching the patient being viewed (drops the previous patient's cached data) |
+| `src/pages/LoginPage.tsx` | Sign-in with a mobile number or patient ID, and the PIN |
+| `src/pages/ChooseProfilePage.tsx` | "Who are you viewing?": after signing in with a number several patients share |
+| `src/components/PatientSwitcher.tsx` | The top bar's patient dropdown (only when the account has several) |
 | `src/pages/InboxPage.tsx` | The inbox |
 | `src/pages/NoticePage.tsx` | One notice; marks it read; shows the booking form when bookable |
-| `src/components/BookAppointment.tsx` | Date picker and booking status |
+| `src/components/BookAppointment.tsx` | Facility dropdown, day picker (tomorrow to 14 days ahead), booking status, the booked appointment |
 | `src/components/EnableNotifications.tsx` | Card that asks for notification permission and subscribes |
 | `src/styles.css` | All styles (CSS variables at the top) |
 | `vite.config.ts` | PWA manifest and service worker build; dev server proxy |
@@ -28,9 +31,10 @@ Code: `frontend/`. The production build is bundled into the backend jar and serv
 
 | Route | Screen | Notes |
 |---|---|---|
-| `/login` | Sign-in | Remembers the last UPID in `localStorage` (`sehati.patientId`); `/login?upid=<UPID>` fills it in. Shows the demo PIN hint |
+| `/login` | Sign-in | One field, "Mobile number or patient ID" (no sample value shown), and the PIN. Remembers the last one typed in `localStorage` (`sehati.patientId`); `/login?upid=<UPID>` fills it in. Shows the demo PIN hint |
+| any (signed in, `chosen` false) | Who are you viewing? | The account's patients (name, unread count); picking one opens their inbox. Shown after signing in with a number several patients share |
 | `/` | Inbox | Unread first, then newest. Severity colour on the left edge, category and severity label, relative time. "N new" badge and **Mark all as read**. Refetches every 5 s |
-| `/notices/:id` | Notice | Title, body (hidden when it repeats the title), received, read, care step. Opening it marks it read. **Book appointment** form on bookable notices |
+| `/notices/:id` | Notice | Title, body (hidden when it repeats the title), received, read, care step. Opening it marks it read. **Book appointment** form on bookable notices: facility (only those Raqeem lists; preselected when there is just one) and day; after sending, "Booking received, confirming…" and then "Booked: <time in the booking zone> · <doctor> · <facility>". A referral notice without a referral id says "This referral can't be booked from Sehati yet" |
 
 Signed out, every route goes to `/login`. The backend serves `index.html` for `/login`, `/notices` and
 `/notices/{id}` (`SpaController`), so a reload on any route works.
@@ -41,8 +45,9 @@ TanStack Query with two keys:
 
 | Key | Source | Refreshed when |
 |---|---|---|
-| `['me']` | `GET /api/me` (patient, unread count) | Sign-in/out, a push arrives, a notice is read |
-| `['notifications']` | `GET /api/notifications` | Every 5 s on the inbox, a push arrives, read or mark-all-read, a booking |
+| `['me']` | `GET /api/me` (selected patient, unread count, the account's patients) | Sign-in/out, a push arrives, a notice is read, another patient picked |
+| `['notifications']` | `GET /api/notifications` | Every 5 s on the inbox, a push arrives, read or mark-all-read, a booking; dropped when another patient is picked |
+| `['facilities']` | `GET /api/facilities` | Kept 5 minutes; only while a booking form is shown |
 
 Mutations (`markRead`, `markAllRead`, `book`) invalidate both keys. The service worker posts a `sehati-notice`
 message when a push arrives while the app is open, so the inbox refreshes at once instead of at the next poll.
@@ -55,7 +60,7 @@ message when a push arrives while the app is open, so the inbox refreshes at onc
 3. **Enable** (must be a click) asks for permission, subscribes with the server's VAPID public key and posts the
    subscription to `/api/push/subscription`. If the server's key changed, the old subscription is dropped first.
 4. After sign-in, `syncSubscription` re-sends an existing subscription, so a shared browser gets the newly
-   signed-in patient's pushes. Sign-out calls `detachPush` and deletes the subscription on the server.
+   signed-in account's pushes: every patient on it (a family on one number), each push naming the patient. Sign-out calls `detachPush` and deletes the subscription on the server.
 5. `sw.ts` shows each push (`title`, `body`, badge icon) and, on click, focuses an open Sehati window and navigates to
    the notice, or opens a new one.
 

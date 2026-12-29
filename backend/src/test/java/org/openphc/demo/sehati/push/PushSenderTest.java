@@ -160,6 +160,40 @@ class PushSenderTest extends IntegrationTest {
         assertThat(pushSentAt(nid2)).isNull();
     }
 
+    @Test
+    void aBrowserWithAFamilysPushes_namesThePatient_aBrowserWithOneDoesNot() throws Exception {
+        String mother = newNid();
+        String son = newNid();
+        UUID motherId = patient(mother);
+        UUID sonId = patient(son);
+        jdbc.update("update sh_patient set given_name = 'Noura', family_name = 'Sample' where id = ?", motherId);
+        String shared = "https://push.example/family-" + mother;
+        String own = "https://push.example/own-" + mother;
+        subscription(motherId, shared);
+        subscription(sonId, shared);
+        subscription(motherId, own);
+        List<byte[]> toShared = new CopyOnWriteArrayList<>();
+        List<byte[]> toOwn = new CopyOnWriteArrayList<>();
+        when(gateway.send(eq(shared), anyString(), anyString(), any())).thenAnswer(inv -> {
+            toShared.add(inv.getArgument(3));
+            return 201;
+        });
+        when(gateway.send(eq(own), anyString(), anyString(), any())).thenAnswer(inv -> {
+            toOwn.add(inv.getArgument(3));
+            return 201;
+        });
+
+        String id = UUID.randomUUID().toString();
+        deliver("/sehati/fhir", communicationRequest(id, mother, "lab-result-sehati", "Your lab results are ready"), id)
+                .andExpect(status().isCreated());
+
+        await().atMost(Duration.ofSeconds(3)).until(() -> toShared.size() == 1 && toOwn.size() == 1);
+        JsonNode named = json.readTree(toShared.get(0));
+        assertThat(named.get("title").asString()).isEqualTo("Your lab results are ready");
+        assertThat(named.get("body").asString()).isEqualTo("For Noura Sample");
+        assertThat(json.readTree(toOwn.get(0)).get("body").asString()).isEmpty();
+    }
+
     private List<String> subscriptions(UUID patientId) {
         return jdbc.queryForList("select endpoint from sh_push_subscription where patient_id = ?", String.class, patientId);
     }

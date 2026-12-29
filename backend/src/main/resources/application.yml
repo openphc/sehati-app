@@ -39,11 +39,13 @@ sehati:
   # "Bearer <token>"). Set: fhir-in (/sehati/fhir, /fhir) refuses a delivery without it. Empty: fhir-in is open
   # (the local harness, where only OpenHIM reaches Sehati).
   inbound-token: ${SEHATI_INBOUND_TOKEN:}
-  # Demo only: the one PIN every patient signs in with, next to their UPID (anyone who knows a UPID can sign in).
+  # Demo only: the one PIN every patient signs in with, next to their mobile number or UPID (anyone who knows either
+  # can sign in as those patients).
   pin: ${SEHATI_PIN:1234}
   raqeem:
-    # Raqeem's FHIR base (the PHC system, source of truth for patients). Sehati re-reads the patient there at every
-    # sign-in and sends bookings to it. Empty: no Raqeem. Every path and header below is relative to / sent to it.
+    # Raqeem's FHIR base (the PHC system, source of truth for patients), e.g. https://<site>/fhir. Sehati re-reads the
+    # patients there at every sign-in, lists its facilities and sends bookings to it. Empty: no Raqeem. Every path and
+    # header below is relative to / sent to it.
     base-url: ${SEHATI_RAQEEM_BASE_URL:}
     # Frappe API key and secret ("token <key>:<secret>"); else a bearer token ("Bearer <token>", the local stand-in).
     api-key: ${SEHATI_RAQEEM_API_KEY:}
@@ -53,27 +55,36 @@ sehati:
     auth-header: ${SEHATI_RAQEEM_AUTH_HEADER:Authorization}
     timeout: ${SEHATI_RAQEEM_TIMEOUT:10s}
     patient:
-      # The lookup at sign-in, {upid} replaced by the UPID typed. A search (Bundle) or a read (/Patient/{upid}) works.
+      # Sign-in by UPID, {upid} replaced by the UPID typed. A search (Bundle) or a read (/Patient/{upid}) works.
       path: ${SEHATI_RAQEEM_PATIENT_PATH:/Patient?identifier={upid}}
-      # Identifier type code of Raqeem's UPID identifier (also put on the booking's subject).
+      # Sign-in by mobile number, {phone} replaced by the digits typed (no '+'). Raqeem compares the last 9 digits and
+      # answers a Bundle of every patient on the number (a family may share one).
+      phone-path: ${SEHATI_RAQEEM_PATIENT_PHONE_PATH:/Patient?phone={phone}}
+      # Identifier type code of Raqeem's UPID identifier.
       upid-type: ${SEHATI_RAQEEM_UPID_TYPE:UPID}
     booking:
-      # "Book appointment" on a referral notice sends the date to Raqeem. Off: the booking is kept in Sehati (NOT_SENT).
+      # "Book appointment" on a referral notice sends a FHIR Appointment to Raqeem, which books the earliest free slot
+      # on the day asked for. Off: the booking is kept in Sehati (NOT_SENT).
       enabled: ${SEHATI_BOOKING_ENABLED:false}
-      # CCE action ids of the notices that get the button (comma-separated).
+      # CCE action ids of the notices that get the button (comma-separated). The notice also needs the referral id
+      # (CommunicationRequest.about ServiceRequest/<id>).
       action-ids: ${SEHATI_BOOKING_ACTION_IDS:phc-referral-sehati}
-      # Raqeem's code for the PHC (performer.identifier.value); empty: none.
-      performer: ${SEHATI_BOOKING_PERFORMER:}
-      requester: ${SEHATI_BOOKING_REQUESTER:Patient via Sehati}
-      # Where the booking (a FHIR ServiceRequest) is POSTed.
-      path: ${SEHATI_BOOKING_PATH:/ServiceRequest}
+      # Where the Appointment is POSTed.
+      path: ${SEHATI_BOOKING_PATH:/Appointment}
       # Header names for the booking's event id and the CCE delivery id it answers; empty: header not sent.
       source-event-header: ${SEHATI_BOOKING_SOURCE_EVENT_HEADER:X-Source-Event-Id}
       correlation-header: ${SEHATI_BOOKING_CORRELATION_HEADER:X-Correlation-Id}
-      # The booking's category, as system|code|display.
-      category: ${SEHATI_BOOKING_CATEGORY:http://snomed.info/sct|3457005|Patient referral}
-      # reasonCode.text; empty: none.
-      reason: ${SEHATI_BOOKING_REASON:Appointment booked by the patient in Sehati}
+      # The site's time zone: the booking window (tomorrow to 14 days ahead) and how the booked time is shown. IST for
+      # now (the Raqeem dev site); Asia/Riyadh for a Saudi site.
+      zone: ${SEHATI_BOOKING_ZONE:Asia/Kolkata}
+      # Time of day put on the requested day (HH:mm), sent as <day>T<time>:00Z as in Raqeem's examples; Raqeem books
+      # the earliest free slot that day anyway.
+      time: ${SEHATI_BOOKING_TIME:10:30}
+      # The facility list for the booking form (Location search; Location.id is what the Appointment names). Only a
+      # facility on this list can be booked.
+      facilities-path: ${SEHATI_BOOKING_FACILITIES_PATH:/Location?_count=50}
+      # The read-back of what was booked, {referral} replaced by the referral id.
+      appointments-path: ${SEHATI_BOOKING_APPOINTMENTS_PATH:/Appointment?based-on=ServiceRequest/{referral}}
   vapid:
     # Base64url raw P-256 keys (65-byte public point, 32-byte private scalar); demo/up.sh writes them to .env.
     # Without them the app runs and stores notices, but sends no Web Push.

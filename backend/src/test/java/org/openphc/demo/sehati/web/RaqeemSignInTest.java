@@ -78,9 +78,9 @@ class RaqeemSignInTest extends IntegrationTest {
         when(raqeem.patient(upid)).thenReturn(new NotFound());
 
         mvc.perform(post("/api/login").contentType(MediaType.APPLICATION_FORM_URLENCODED)
-                        .param("nationalId", upid).param("pin", "1234"))
+                        .param("login", upid).param("pin", "1234"))
                 .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.detail").value("Wrong patient ID or PIN"));
+                .andExpect(jsonPath("$.detail").value("Wrong mobile number, patient ID or PIN"));
         assertThat(jdbc.queryForObject("select withdrawn_at is not null from sh_patient where id = ?", Boolean.class, id)).isTrue();
         assertThat(jdbc.queryForObject("select count(*) from sh_push_subscription where patient_id = ?", Integer.class, id)).isZero();
 
@@ -97,7 +97,7 @@ class RaqeemSignInTest extends IntegrationTest {
 
         signIn(known, "1234");
         mvc.perform(post("/api/login").contentType(MediaType.APPLICATION_FORM_URLENCODED)
-                        .param("nationalId", upid()).param("pin", "1234"))
+                        .param("login", upid()).param("pin", "1234"))
                 .andExpect(status().isServiceUnavailable())
                 .andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.startsWith("Raqeem cannot be reached")));
     }
@@ -106,7 +106,7 @@ class RaqeemSignInTest extends IntegrationTest {
     void wrongPin_neverAsksRaqeem() throws Exception {
         String upid = upid();
         mvc.perform(post("/api/login").contentType(MediaType.APPLICATION_FORM_URLENCODED)
-                        .param("nationalId", upid).param("pin", "0000"))
+                        .param("login", upid).param("pin", "0000"))
                 .andExpect(status().isUnauthorized());
         verify(raqeem, never()).patient(upid);
     }

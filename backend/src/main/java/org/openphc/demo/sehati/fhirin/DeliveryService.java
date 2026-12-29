@@ -132,7 +132,7 @@ public class DeliveryService {
         events.publishEvent(new NotificationStored(n.getId()));
         log.atInfo().addKeyValue("deliveryId", delivery.getDeliveryId()).addKeyValue("nationalId", nationalId)
                 .addKeyValue("resourceType", parsed.resourceType()).addKeyValue("notificationId", n.getId())
-                .addKeyValue("actionId", n.getActionId()).log("Notice stored");
+                .addKeyValue("actionId", n.getActionId()).addKeyValue("referralId", n.getReferralId()).log("Notice stored");
         return new Stored(delivery, true, n.getId());
     }
 

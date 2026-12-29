@@ -1,6 +1,7 @@
 package org.openphc.demo.sehati;
 
 import org.junit.jupiter.api.BeforeEach;
+import org.openphc.demo.sehati.domain.FacilityService;
 import org.openphc.demo.sehati.push.PushGateway;
 import org.openphc.demo.sehati.raqeem.RaqeemGateway;
 import org.openphc.demo.sehati.raqeem.RaqeemProperties;
@@ -43,15 +44,25 @@ public abstract class IntegrationTest {
     @MockitoBean protected RaqeemGateway raqeem;
 
     protected static final RaqeemProperties.Booking BOOKING =
-            RaqeemProperties.Booking.defaults(false, List.of("phc-referral-sehati"), "PHC-AL-NOOR", "Patient via Sehati");
+            RaqeemProperties.Booking.defaults(false, List.of("phc-referral-sehati"));
+
+    @Autowired protected FacilityService facilities;
 
     @BeforeEach
     void raqeemNotConfigured() {
         when(raqeem.booking()).thenReturn(BOOKING);
+        facilities.forget();
     }
 
     protected static String newNid() {
         return "NID-T-" + UUID.randomUUID().toString().substring(0, 8);
+    }
+
+    /** A patient Sehati knows, with a phone (sign-in by mobile number while Raqeem is down). */
+    protected UUID patient(String nid, String phone) {
+        UUID id = patient(nid);
+        jdbc.update("UPDATE sh_patient SET phone = ? WHERE id = ?", phone, id);
+        return id;
     }
 
     /** A signed-in patient with PIN 1234 (as the demo seed creates them). */
@@ -75,9 +86,10 @@ public abstract class IntegrationTest {
         return mvc.perform(req);
     }
 
+    /** Signs in with a mobile number or a patient ID ({@code login}). */
     protected MockHttpSession signIn(String nid, String pin) throws Exception {
         return (MockHttpSession) mvc.perform(post("/api/login").contentType(MediaType.APPLICATION_FORM_URLENCODED)
-                        .param("nationalId", nid).param("pin", pin))
+                        .param("login", nid).param("pin", pin))
                 .andExpect(status().isNoContent())
                 .andReturn().getRequest().getSession();
     }

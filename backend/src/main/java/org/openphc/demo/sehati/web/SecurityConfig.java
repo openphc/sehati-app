@@ -30,10 +30,12 @@ import java.util.List;
 import java.util.regex.Pattern;
 
 /**
- * Demo sign-in only (AD-10): the patient's UPID (the {@code nationalId} field) + the one PIN every patient shares
- * ({@code sehati.pin}, 1234 in the demo). The PIN is checked first; then {@link PatientRegistry} re-reads the patient
- * from Raqeem, which creates, refreshes or refuses the account. Session cookie, JSON answers for the SPA instead of
- * redirects. CSRF is off: there is no real security in this demo (anyone who knows a UPID can sign in as that patient).
+ * Demo sign-in only (AD-10): the patient's mobile number or UPID (the {@code login} field) + the one PIN every patient
+ * shares ({@code sehati.pin}, 1234 in the demo). The PIN is checked first; then {@link PatientRegistry} re-reads the
+ * patient (or, for a mobile number, every patient on it) from Raqeem, which creates, refreshes or refuses the account.
+ * The session's principal is a {@link PatientAccount}; which of its patients is viewed is kept by
+ * {@link PatientSession}. Session cookie, JSON answers for the SPA instead of redirects. CSRF is off: there is no real
+ * security in this demo (anyone who knows a UPID or a mobile number can sign in as those patients).
  * <p>
  * Open without sign-in: {@code fhir-in} (guarded by CCE's bearer token when {@code sehati.inbound-token} is set, see
  * {@link InboundTokenFilter}), the VAPID public key,
@@ -43,7 +45,7 @@ import java.util.regex.Pattern;
 public class SecurityConfig {
 
     @Bean
-    SecurityFilterChain securityFilterChain(HttpSecurity http,
+    SecurityFilterChain securityFilterChain(HttpSecurity http, PatientSession patientSession,
                                             @Value("${sehati.inbound-token:}") String inboundToken) throws Exception {
         http
                 .csrf(AbstractHttpConfigurer::disable)
@@ -57,15 +59,20 @@ public class SecurityConfig {
                 .formLogin(f -> f
                         .loginPage("/login")
                         .loginProcessingUrl("/api/login")
-                        .usernameParameter("nationalId")
+                        .usernameParameter(LOGIN)
                         .passwordParameter("pin")
-                        .successHandler((req, res, auth) -> res.setStatus(HttpServletResponse.SC_NO_CONTENT))
+                        .successHandler((req, res, auth) -> {
+                            patientSession.reset(req);
+                            res.setStatus(HttpServletResponse.SC_NO_CONTENT);
+                        })
                         .failureHandler((req, res, ex) -> {
                             if (ex instanceof AuthenticationServiceException) {
                                 problem(res, HttpStatus.SERVICE_UNAVAILABLE,
-                                        "Raqeem cannot be reached right now, so Sehati cannot check your patient ID. Try again in a moment");
+                                        "Raqeem cannot be reached right now, so Sehati cannot check your details. Try again in a moment");
+                            } else if (ex instanceof UnknownPhone) {
+                                problem(res, HttpStatus.UNAUTHORIZED, "No patient with this mobile number");
                             } else {
-                                problem(res, HttpStatus.UNAUTHORIZED, "Wrong patient ID or PIN");
+                                problem(res, HttpStatus.UNAUTHORIZED, "Wrong mobile number, patient ID or PIN");
                             }
                         }))
                 .logout(l -> l
@@ -77,8 +84,8 @@ public class SecurityConfig {
     }
 
     /**
-     * The shared PIN first (a wrong PIN never reaches Raqeem), then the patient: the principal name is the national ID
-     * Sehati stores (the UPID).
+     * The shared PIN first (a wrong PIN never reaches Raqeem), then the patients: the principal is a
+     * {@link PatientAccount} with the national IDs Sehati stores (UPIDs).
      */
     @Bean
     AuthenticationProvider patientSignIn(PatientRegistry registry, @Value("${sehati.pin:1234}") String sharedPin) {
@@ -91,9 +98,12 @@ public class SecurityConfig {
                     throw new BadCredentialsException("Wrong PIN");
                 }
                 try {
-                    String nationalId = registry.signIn(auth.getName());
-                    return UsernamePasswordAuthenticationToken.authenticated(nationalId, null,
+                    List<String> nationalIds = registry.signIn(auth.getName());
+                    return UsernamePasswordAuthenticationToken.authenticated(
+                            new PatientAccount(auth.getName().strip(), nationalIds), null,
                             List.of(new SimpleGrantedAuthority("ROLE_PATIENT")));
+                } catch (PatientRegistry.UnknownPhoneException e) {
+                    throw new UnknownPhone(e.getMessage());
                 } catch (PatientRegistry.UnknownPatientException e) {
                     throw new BadCredentialsException(e.getMessage());
                 } catch (PatientRegistry.RaqeemUnavailableException e) {
@@ -108,14 +118,22 @@ public class SecurityConfig {
         };
     }
 
+    /** The sign-in form field: a mobile number or a patient ID. */
+    static final String LOGIN = "login";
     /** Patient ID (UPID or national ID) as typed (trimmed): letters, digits and '-', at most 50. */
     static final Pattern NATIONAL_ID = Pattern.compile("[A-Za-z0-9-]{1,50}");
+
+    /** Well formed, right PIN, but no patient on the mobile number: said plainly, unlike a wrong patient ID. */
+    static final class UnknownPhone extends BadCredentialsException {
+        UnknownPhone(String message) { super(message); }
+    }
     /** The demo PIN: exactly 4 digits. */
     static final Pattern PIN = Pattern.compile("\\d{4}");
 
     /**
-     * 400 problem+json, with one entry per rejected field in {@code errors}, for a sign-in whose patient ID or PIN is
-     * not even well formed; a well-formed but wrong pair is still the plain 401 from the form login.
+     * 400 problem+json, with one entry per rejected field in {@code errors}, for a sign-in whose login (a mobile number
+     * or a patient ID) or PIN is not even well formed; a well-formed but wrong pair is still the plain 401 from the
+     * form login.
      */
     static final class SignInFormatFilter extends OncePerRequestFilter {
         @Override
@@ -126,11 +144,13 @@ public class SecurityConfig {
         @Override
         protected void doFilterInternal(HttpServletRequest req, HttpServletResponse res, FilterChain chain)
                 throws ServletException, IOException {
-            String nationalId = req.getParameter("nationalId");
+            String login = req.getParameter(LOGIN);
             String pin = req.getParameter("pin");
             List<String> errors = new ArrayList<>();
-            if (nationalId == null || !NATIONAL_ID.matcher(nationalId.strip()).matches()) {
-                errors.add("{\"field\":\"nationalId\",\"message\":\"is required: letters, digits and '-' only, at most 50\"}");
+            if (login == null || login.length() > 50
+                    || (PatientRegistry.phoneDigits(login) == null && !NATIONAL_ID.matcher(login.strip()).matches())) {
+                errors.add("{\"field\":\"login\",\"message\":\"is required: a mobile number, or a patient ID "
+                        + "(letters, digits and '-' only, at most 50)\"}");
             }
             if (pin == null || !PIN.matcher(pin).matches()) {
                 errors.add("{\"field\":\"pin\",\"message\":\"must be exactly 4 digits\"}");
@@ -142,7 +162,7 @@ public class SecurityConfig {
             res.setStatus(HttpStatus.BAD_REQUEST.value());
             res.setContentType("application/problem+json");
             res.getWriter().write("{\"type\":\"about:blank\",\"title\":\"Bad Request\",\"status\":400,"
-                    + "\"detail\":\"Enter your patient ID and your 4-digit PIN\",\"errors\":[" + String.join(",", errors) + "]}");
+                    + "\"detail\":\"Enter your mobile number or patient ID, and your 4-digit PIN\",\"errors\":[" + String.join(",", errors) + "]}");
         }
     }
 
